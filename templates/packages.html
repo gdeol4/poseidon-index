@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+
+{% block title %}Packages - Poseidon Index{% endblock %}
+
+{% block content %}
+<div x-data="packages()">
+    <h1>Packages</h1>
+    <p>Browse Poseidon packages from public archives</p>
+    
+    <!-- Filters -->
+    <section>
+        <div style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 1rem; align-items: end;">
+            <div>
+                <label for="package-archive">
+                    Archive
+                    <select id="package-archive" x-model="archive" @change="resetAndLoad()">
+                        <option value="">All Archives</option>
+                        {% for archive in archives %}
+                        <option value="{{ archive }}">{{ archive }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+            </div>
+            <div>
+                <label for="package-search">
+                    Search package name
+                    <input type="text" id="package-search" x-model="search" placeholder="e.g. 2025_Gretzinger_SlavicPeriod">
+                </label>
+                <label style="display:block; margin-top:0.5rem;">
+                    <input type="checkbox" x-model="latestOnly"> Latest versions only
+                </label>
+            </div>
+            <div>
+                <button @click="resetAndLoad()">🔍 Apply</button>
+            </div>
+        </div>
+    </section>
+    
+    <!-- Results -->
+    <section>
+        <div id="packages-list">
+            <p aria-busy="true">Loading packages...</p>
+        </div>
+        
+        <!-- Pagination -->
+        <div x-show="totalCount > 0" style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;">
+            <button @click="previousPage()" :disabled="offset === 0">
+                ← Previous
+            </button>
+            <span>
+                Showing <strong x-text="offset + 1"></strong> - 
+                <strong x-text="Math.min(offset + limit, totalCount)"></strong> 
+                of <strong x-text="totalCount"></strong>
+            </span>
+            <button @click="nextPage()" :disabled="offset + limit >= totalCount">
+                Next →
+            </button>
+        </div>
+    </section>
+</div>
+
+<script>
+function packages() {
+    return {
+        archive: '',
+        limit: 50,
+        offset: 0,
+        totalCount: 0,
+        
+        init() {
+            this.loadPackages();
+        },
+        
+        async loadPackages() {
+            const params = new URLSearchParams({
+                limit: this.limit,
+                offset: this.offset,
+            });
+            
+            if (this.archive) {
+                params.append('archive', this.archive);
+            }
+            if (this.search) {
+                params.append('q', this.search);
+            }
+            if (this.latestOnly) {
+                params.append('latest', 'true');
+            }
+            
+            try {
+                const response = await fetch('/api/packages?' + params);
+                const data = await response.json();
+                
+                if (response.ok) {
+                    this.renderPackages(data.packages);
+                    this.totalCount = data.count;
+                } else {
+                    alert('Error loading packages: ' + data.error);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                alert('Error loading packages: ' + error);
+            }
+        },
+        resetAndLoad() {
+            this.offset = 0;
+            this.loadPackages();
+        },
+        latestOnly: false,
+        renderPackages(packages) {
+            const container = document.getElementById('packages-list');
+            
+            if (packages.length === 0) {
+                container.innerHTML = '<p>No packages found.</p>';
+                return;
+            }
+            
+            const html = '<table><thead><tr>' +
+                '<th>Archive</th><th>Package Name</th><th>Version</th>' +
+                '<th>Latest</th><th>Individuals</th><th>Last Modified</th>' +
+                '</tr></thead><tbody>' +
+                packages.map(pkg => `
+                    <tr>
+                        <td><small>${pkg.archive}</small></td>
+                        <td><strong>${pkg.package_name}</strong></td>
+                        <td>${pkg.package_version}</td>
+                        <td>${pkg.is_latest ? '✓' : ''}</td>
+                        <td>${pkg.nr_individuals || 0}</td>
+                        <td><small>${pkg.last_modified || '-'}</small></td>
+                    </tr>
+                `).join('') +
+                '</tbody></table>';
+            
+            container.innerHTML = html;
+        },
+        
+        nextPage() {
+            this.offset += this.limit;
+            this.loadPackages();
+        },
+        
+        previousPage() {
+            this.offset = Math.max(0, this.offset - this.limit);
+            this.loadPackages();
+        },
+    };
+}
+</script>
+{% endblock %}

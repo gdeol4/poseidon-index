@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+
+{% block title %}Individuals - Poseidon Index{% endblock %}
+
+{% block content %}
+<div x-data="individuals()">
+    <h1>Individuals</h1>
+    <p>Browse individual/janno-level metadata from Poseidon archives</p>
+    
+    <!-- Filters -->
+    <section>
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr auto; gap: 1rem; align-items: end;">
+            <div>
+                <label for="ind-archive">
+                    Archive
+                    <select id="ind-archive" x-model="archive" @change="resetAndLoad()">
+                        <option value="">All Archives</option>
+                        {% for archive in archives %}
+                        <option value="{{ archive }}">{{ archive }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+            </div>
+            <div>
+                <label for="ind-package">
+                    Package (optional)
+                    <input type="text" id="ind-package" x-model="package" 
+                           placeholder="Filter by package name">
+                </label>
+            </div>
+            <div>
+                <label for="ind-group">
+                    Group name
+                    <input type="text" id="ind-group" x-model="group" placeholder="e.g. R1b_LNBA">
+                </label>
+                <label for="ind-sex" style="display:block; margin-top:0.5rem;">
+                    Genetic sex
+                    <select id="ind-sex" x-model="sex">
+                        <option value="">Any</option>
+                        <option value="F">F</option>
+                        <option value="M">M</option>
+                        <option value="U">U</option>
+                    </select>
+                </label>
+            </div>
+            <div>
+                <label for="ind-country">
+                    Country
+                    <input type="text" id="ind-country" x-model="country" placeholder="e.g. Germany">
+                </label>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.5rem; margin-top:0.5rem;">
+                    <label>
+                        Date start (BC/AD)
+                        <input type="number" x-model.number="dateStart" placeholder="-500">
+                    </label>
+                    <label>
+                        Date stop (BC/AD)
+                        <input type="number" x-model.number="dateStop" placeholder="500">
+                    </label>
+                </div>
+            </div>
+            <div>
+                <button @click="resetAndLoad()">🔍 Apply</button>
+            </div>
+        </div>
+    </section>
+    
+    <!-- Stats Summary -->
+    <section x-show="stats">
+        <details>
+            <summary><strong>Statistics</strong></summary>
+            <div id="stats-display">
+                <p>Loading statistics...</p>
+            </div>
+        </details>
+    </section>
+    
+    <!-- Results -->
+    <section>
+        <div id="individuals-list">
+            <p aria-busy="true">Loading individuals...</p>
+        </div>
+        
+        <!-- Pagination -->
+        <div x-show="totalCount > 0" style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;">
+            <button @click="previousPage()" :disabled="offset === 0">
+                ← Previous
+            </button>
+            <span>
+                Showing <strong x-text="offset + 1"></strong> - 
+                <strong x-text="Math.min(offset + limit, totalCount)"></strong> 
+                of <strong x-text="totalCount"></strong>
+            </span>
+            <button @click="nextPage()" :disabled="offset + limit >= totalCount">
+                Next →
+            </button>
+        </div>
+    </section>
+</div>
+
+<script>
+function individuals() {
+    return {
+        archive: '',
+        package: '',
+        limit: 50,
+        offset: 0,
+        totalCount: 0,
+        stats: null,
+        
+        init() {
+            this.loadIndividuals();
+        },
+        
+        async loadIndividuals() {
+            const params = new URLSearchParams({
+                limit: this.limit,
+                offset: this.offset,
+            });
+            
+            if (this.archive) {
+                params.append('archive', this.archive);
+            }
+            if (this.package) {
+                params.append('package', this.package);
+            }
+            if (this.group) {
+                params.append('group', this.group);
+            }
+            if (this.sex) {
+                params.append('sex', this.sex);
+            }
+            if (this.country) {
+                params.append('country', this.country);
+            }
+            if (this.dateStart !== null && this.dateStart !== undefined && this.dateStart !== '') {
+                params.append('date_start', this.dateStart);
+            }
+            if (this.dateStop !== null && this.dateStop !== undefined && this.dateStop !== '') {
+                params.append('date_stop', this.dateStop);
+            }
+            
+            try {
+                const response = await fetch('/api/individuals?' + params);
+                const data = await response.json();
+                
+                if (response.ok) {
+                    this.renderIndividuals(data.individuals);
+                    this.totalCount = data.count;
+                    this.loadStats();
+                } else {
+                    alert('Error loading individuals: ' + data.error);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                alert('Error loading individuals: ' + error);
+            }
+        },
+        async loadStats() {
+            const params = new URLSearchParams();
+            if (this.archive) params.append('archive', this.archive);
+            try {
+                const response = await fetch('/api/individuals/stats?' + params);
+                const stats = await response.json();
+                this.stats = stats;
+                this.renderStats(stats);
+            } catch (e) {
+                console.warn('Stats error', e);
+            }
+        },
+        
+        renderIndividuals(individuals) {
+            const container = document.getElementById('individuals-list');
+            
+            if (individuals.length === 0) {
+                container.innerHTML = '<p>No individuals found.</p>';
+                return;
+            }
+            
+            const html = '<div style="overflow-x: auto;"><table><thead><tr>' +
+                '<th>Poseidon ID</th><th>Archive</th><th>Package</th>' +
+                '<th>Group</th><th>Sex</th><th>Country</th>' +
+                '<th>Site</th><th>Date Median</th><th>SNPs</th>' +
+                '</tr></thead><tbody>' +
+                individuals.map(ind => `
+                    <tr>
+                        <td><strong>${ind.poseidon_id}</strong></td>
+                        <td><small>${ind.archive}</small></td>
+                        <td><small>${ind.package_name}</small></td>
+                        <td>${ind.primary_group_name || '-'}</td>
+                        <td>${ind.genetic_sex || 'U'}</td>
+                        <td>${ind.country || '-'}</td>
+                        <td>${ind.site || '-'}</td>
+                        <td>${ind.date_bc_ad_median || '-'}</td>
+                        <td>${ind.nr_snps ? ind.nr_snps.toLocaleString() : '-'}</td>
+                    </tr>
+                `).join('') +
+                '</tbody></table></div>';
+            
+            container.innerHTML = html;
+        },
+        
+        nextPage() {
+            this.offset += this.limit;
+            this.loadIndividuals();
+            window.scrollTo(0, 0);
+        },
+        
+        previousPage() {
+            this.offset = Math.max(0, this.offset - this.limit);
+            this.loadIndividuals();
+            window.scrollTo(0, 0);
+        },
+        resetAndLoad() {
+            this.offset = 0;
+            this.loadIndividuals();
+        },
+        renderStats(stats) {
+            const el = document.getElementById('stats-display');
+            if (!el || !stats) return;
+            const byArchive = (stats.by_archive || []).map(r => `${r.archive}: ${r.count.toLocaleString()}`).join(' \u2022 ');
+            const bySex = (stats.by_sex || []).map(r => `${r.sex || 'Unknown'}: ${r.count.toLocaleString()}`).join(' \u2022 ');
+            el.innerHTML = `
+                <div class="stat-card">
+                    <div><strong>Total individuals:</strong> ${stats.total?.toLocaleString?.() || stats.total}</div>
+                    <div style="margin-top:0.5rem;"><strong>By archive:</strong> ${byArchive || '-'}</div>
+                    <div style="margin-top:0.5rem;"><strong>By sex:</strong> ${bySex || '-'}</div>
+                </div>
+            `;
+        },
+    };
+}
+</script>
+{% endblock %}
